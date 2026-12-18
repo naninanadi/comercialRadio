@@ -1,0 +1,1 @@
+alter table anunciantes alter column whatsapp set not null;
