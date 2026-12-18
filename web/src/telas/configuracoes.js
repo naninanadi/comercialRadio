@@ -1,5 +1,6 @@
 import { supabase } from '../supabase.js'
 import { mensagemDeErro } from '../dados.js'
+import { baixarPlanilha, baixarBackupCompleto } from '../backup.js'
 import { icones } from '../icones.js'
 import { esc, avisar, mostrarErro } from '../util.js'
 
@@ -30,7 +31,27 @@ export async function render(el, { dados, recarregar }) {
 
       <p class="erro" hidden></p>
       <button type="submit" class="botao-confirmar">Salvar</button>
-    </form>`
+    </form>
+
+    <header class="cabecalho"><h1>Backup</h1></header>
+    <p>Baixe de vez em quando e guarde em um lugar seguro, como o Google Drive. Os arquivos têm nome e telefone dos anunciantes.</p>
+    <div class="botoes botoes-backup">
+      <button type="button" class="botao-tan" data-planilha>Planilha dos contratos</button>
+      <button type="button" class="botao-tan" data-completo>Backup completo</button>
+    </div>
+    <p class="dica">A planilha abre no Excel. O backup completo guarda todos os dados, para recuperar se algo der errado.</p>`
+
+  el.querySelector('[data-planilha]').addEventListener('click', () => baixarPlanilha(dados.contratos))
+  el.querySelector('[data-completo]').addEventListener('click', async (e) => {
+    const botao = e.currentTarget
+    botao.disabled = true
+    try {
+      await baixarBackupCompleto()
+    } catch (falha) {
+      avisar(`O backup não foi baixado. ${mensagemDeErro(falha)}`, 'erro')
+    }
+    botao.disabled = false
+  })
 
   const form = el.querySelector('form')
   const erro = el.querySelector('.erro')

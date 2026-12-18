@@ -402,6 +402,7 @@ button:disabled { opacity: .6; cursor: wait; }
 
   .grade-janelas { grid-template-columns: 1fr; }
   .cartao-janela { min-height: 0; }
+  .linha-horario { grid-template-columns: 82px minmax(0, 1fr); font-size: 17px; }
   .anunciante { grid-template-columns: 1fr; }
   .ficha { min-width: 120px; font-size: 20px; }
   .contrato-botoes { gap: 14px; }
@@ -413,3 +414,25 @@ button:disabled { opacity: .6; cursor: wait; }
 
 /* Botão discreto, só texto */
 .botao-texto { display: block; margin: 14px auto 0; padding: 6px 12px; border: 0; background: none; color: var(--texto-suave); text-decoration: underline; }
+
+/* ========== Dias e horários (comissionado) ========== */
+.dias-semana { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.dias-semana .opcao { padding-left: 0; font-size: 19px; }
+.linha-horario { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 19px; }
+.linha-horario.desativado { opacity: .4; }
+.caixa-horarios {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; padding: 6px 14px;
+  border-radius: 22px; background: var(--campo);
+}
+.caixa-horarios:focus-within { outline: 3px solid var(--destaque); }
+.caixa-horarios input { flex: 1; min-width: 120px; padding: 4px; border: 0; outline: 0; background: none; font-size: 16px; }
+.fichas-horario { display: contents; }
+.ficha-horario {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 12px; border-radius: 14px;
+  background: var(--tan); color: #2b1408; font-size: 16px; font-weight: 600;
+}
+.ficha-horario button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 18px; line-height: 1; }
+.ficha-horario button:hover { background: #0002; }
+.alerta { padding: 8px 14px; border-radius: 10px; background: var(--destaque); color: #2b1408; }
+
+.botoes-backup { justify-content: flex-start; margin: 18px 0; }

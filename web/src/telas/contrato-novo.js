@@ -7,8 +7,10 @@
 import { supabase } from '../supabase.js'
 import { mensagemDeErro } from '../dados.js'
 import { cabecalhoForm } from '../layout.js'
-import { hoje, formatar, vencimentoDoMes, contarDiasDePrograma, somarDias, proximoDiaDePrograma } from '../datas.js'
-import { liberacaoDaJanela, ultimoContratoDaJanela, corDaJanela, dinheiro } from '../regras.js'
+import { contarChamadas, diasDaSemana } from '../horarios.js'
+import { htmlHorarios, ligarHorarios } from './horarios-campos.js'
+import { hoje, formatar, vencimentoDoMes, somarDias, proximoDiaDePrograma } from '../datas.js'
+import { horariosRepetidos, liberacaoDaJanela, ultimoContratoDaJanela, corDaJanela, dinheiro } from '../regras.js'
 import {
   htmlPeriodo, ligarPeriodo, htmlPagamento, ligarPagamento, validarPeriodo, validarPagamento, montarContrato,
 } from './contrato-campos.js'
@@ -22,7 +24,6 @@ const apagarRascunho = () => sessionStorage.removeItem(CHAVE)
 // Liberação de cada janela não comissionada, da que libera primeiro para a última (empate: menor id).
 function janelasPorLiberacao(dados) {
   return dados.janelas
-    .filter((j) => !j.comissionada)
     .map((j) => ({ janela: j, liberacao: liberacaoDaJanela(j.id, dados.contratos) }))
     .sort((a, b) => (a.liberacao < b.liberacao ? -1 : a.liberacao > b.liberacao ? 1 : a.janela.id - b.janela.id))
 }
@@ -33,18 +34,31 @@ function escolherJanela(e, janela, liberacao) {
   if (!e.data_inicio || e.data_inicio < liberacao) e.data_inicio = liberacao
   if (e.tempo_vendido === 'mes') e.data_vencimento = vencimentoDoMes(e.data_inicio)
   if (e.data_vencimento && e.data_vencimento < e.data_inicio) e.data_vencimento = e.data_inicio
-  e.quantidade_chamados = contarDiasDePrograma(e.data_inicio, e.data_vencimento) || ''
+  e.quantidade_chamados = contarChamadas(e.data_inicio, e.data_vencimento) || ''
+}
+
+const rascunhoVazio = () => ({
+  comissionado: false, horarios: null, percentual_apresentador: '',
+  janela_id: null, minInicio: null, anunciante_id: '', tempo_vendido: 'mes',
+  data_inicio: '', data_vencimento: '', quantidade_chamados: '',
+  forma_pagamento: 'dinheiro', valor: '', valorEditado: false, descricao_permuta: '',
+  tipo_anuncio: 'gravado', data_pagamento: '', valor_adicional: '', valor_estimado_permuta: '', observacao: '',
+})
+
+// Comissionado: não ocupa janela, então pode começar em qualquer dia. A parte do apresentador começa em 20%.
+function novoRascunhoComissionado() {
+  const inicio = hoje()
+  return {
+    ...rascunhoVazio(),
+    comissionado: true, horarios: {}, percentual_apresentador: 20,
+    data_inicio: inicio, data_vencimento: vencimentoDoMes(inicio),
+  }
 }
 
 function novoRascunho(dados, janelaId) {
   const lista = janelasPorLiberacao(dados)
   const item = (janelaId && lista.find((x) => String(x.janela.id) === String(janelaId))) || lista[0]
-  const e = {
-    janela_id: null, minInicio: null, anunciante_id: '', tempo_vendido: 'mes',
-    data_inicio: '', data_vencimento: '', quantidade_chamados: '',
-    forma_pagamento: 'dinheiro', valor: '', valorEditado: false, descricao_permuta: '',
-    tipo_anuncio: 'gravado', data_pagamento: '', valor_adicional: '', valor_estimado_permuta: '', observacao: '',
-  }
+  const e = rascunhoVazio()
   escolherJanela(e, item.janela, item.liberacao)
   return e
 }
@@ -64,7 +78,7 @@ export async function render(el, { params, dados }) {
     e.anunciante_id = params.anunciante
     salvarRascunho(e)
   }
-  if (passo === '2') return passo2(el, dados, e)
+  if (passo === '2') return e.comissionado ? passo2Comissionado(el, dados, e) : passo2(el, dados, e)
   return passo3(el, dados, e)
 }
 
@@ -86,19 +100,87 @@ function passo1(el, dados) {
         <button type="button" class="botao-escuro" data-tipo="nao">Não comissionada</button>
         <button type="button" class="botao-escuro" data-tipo="sim">Comissionada</button>
       </div>
-      <p class="erro" hidden></p>
     </section>`
 
   el.querySelector('[data-tipo=nao]').addEventListener('click', () => {
     salvarRascunho(novoRascunho(dados))
     location.hash = '#/contratos/novo?passo=2'
   })
-  el.querySelector('[data-tipo=sim]').addEventListener('click', () =>
+  el.querySelector('[data-tipo=sim]').addEventListener('click', () => {
+    salvarRascunho(novoRascunhoComissionado())
+    location.hash = '#/contratos/novo?passo=2'
+  })
+}
+
+// Anunciante, período e botão: a coluna da direita é igual nos dois tipos de contrato.
+const htmlAnuncianteEPeriodo = (dados, e) => `
+  <label class="campo"><span>Anunciante:</span>
+    <select name="anunciante_id">
+      <option value="">Selecione o anunciante</option>
+      ${dados.anunciantes.map((a) => `<option value="${a.id}">${esc(a.nome)}</option>`).join('')}
+      <option value="__novo">+ Criar anunciante</option>
+    </select></label>
+  ${htmlPeriodo(e)}
+  <p class="erro" hidden></p>
+  <button type="submit" class="botao-confirmar">Confirmar</button>`
+
+function ligarAnuncianteEPeriodo(el, e, aoMudar) {
+  const form = el.querySelector('form')
+  const erro = el.querySelector('.erro')
+  form.elements.anunciante_id.value = e.anunciante_id
+  const periodo = ligarPeriodo(form, e, aoMudar)
+  form.addEventListener('input', () => salvarRascunho(e))
+  form.addEventListener('change', () => salvarRascunho(e))
+
+  form.elements.anunciante_id.addEventListener('change', () => {
+    const v = form.elements.anunciante_id.value
+    if (v === '__novo') {
+      salvarRascunho(e)
+      location.hash = '#/anunciantes/novo?voltar=contrato'
+      return
+    }
+    e.anunciante_id = v
+  })
+
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault()
+    const problema = validarPeriodo(e)
+    if (problema) return mostrarErro(erro, problema)
+    salvarRascunho(e)
+    location.hash = '#/contratos/novo?passo=3'
+  })
+  return periodo
+}
+
+function passo2Comissionado(el, dados, e) {
+  el.innerHTML = `
+    ${cabecalhoForm('Criar contrato', '#/contratos/novo', '<span class="etiqueta">Comissionado</span>')}
+    <form class="painel duas-colunas" novalidate>
+      <section>
+        ${htmlHorarios()}
+        <p class="alerta" data-repetidos hidden></p>
+      </section>
+      <section>${htmlAnuncianteEPeriodo(dados, e)}</section>
+    </form>`
+
+  // Só avisa, não impede: dois anúncios podem dividir o mesmo intervalo.
+  const alerta = el.querySelector('[data-repetidos]')
+  const mostrarRepetidos = () => {
+    const nomes = Object.fromEntries(diasDaSemana)
     mostrarErro(
-      el.querySelector('.erro'),
-      'O contrato comissionado (dias da semana e horários) ainda precisa de uma mudança no banco. Ele fica para o próximo passo.',
-    ),
-  )
+      alerta,
+      horariosRepetidos(e, dados.contratos)
+        .map((r) => `${nomes[r.dia]} às ${r.horario} já tem ${r.contrato.anunciante.nome}.`)
+        .join(' '),
+    )
+  }
+
+  const periodo = ligarAnuncianteEPeriodo(el, e, mostrarRepetidos)
+  ligarHorarios(el.querySelector('form'), e, () => {
+    periodo.recalcular()
+    salvarRascunho(e)
+  })
+  mostrarRepetidos()
 }
 
 function passo2(el, dados, e) {
@@ -132,35 +214,10 @@ function passo2(el, dados, e) {
         <h2 class="titulo-campo">Alterar a janela:</h2>
         <div class="outras-janelas">${lista.filter((x) => x !== atual).map(mini).join('')}</div>
       </section>
-      <section>
-        <label class="campo"><span>Anunciante:</span>
-          <select name="anunciante_id">
-            <option value="">Selecione o anunciante</option>
-            ${dados.anunciantes.map((a) => `<option value="${a.id}">${esc(a.nome)}</option>`).join('')}
-            <option value="__novo">+ Criar anunciante</option>
-          </select></label>
-        ${htmlPeriodo()}
-        <p class="erro" hidden></p>
-        <button type="submit" class="botao-confirmar">Confirmar</button>
-      </section>
+      <section>${htmlAnuncianteEPeriodo(dados, e)}</section>
     </form>`
 
-  const form = el.querySelector('form')
-  const erro = el.querySelector('.erro')
-  form.elements.anunciante_id.value = e.anunciante_id
-  ligarPeriodo(form, e)
-  form.addEventListener('input', () => salvarRascunho(e))
-  form.addEventListener('change', () => salvarRascunho(e))
-
-  form.elements.anunciante_id.addEventListener('change', () => {
-    const v = form.elements.anunciante_id.value
-    if (v === '__novo') {
-      salvarRascunho(e)
-      location.hash = '#/anunciantes/novo?voltar=contrato'
-      return
-    }
-    e.anunciante_id = v
-  })
+  ligarAnuncianteEPeriodo(el, e)
 
   el.querySelectorAll('[data-janela]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -170,21 +227,13 @@ function passo2(el, dados, e) {
       passo2(el, dados, e)
     }),
   )
-
-  form.addEventListener('submit', (ev) => {
-    ev.preventDefault()
-    const problema = validarPeriodo(e)
-    if (problema) return mostrarErro(erro, problema)
-    salvarRascunho(e)
-    location.hash = '#/contratos/novo?passo=3'
-  })
 }
 
 function passo3(el, dados, e) {
   el.innerHTML = `
     ${cabecalhoForm('Criar contrato', '#/contratos/novo?passo=2')}
     <form class="painel estreito" novalidate>
-      ${htmlPagamento()}
+      ${htmlPagamento(e)}
       <p class="erro" hidden></p>
       <div class="botoes">
         <a class="botao-tan" href="#/contratos/novo?passo=2">Voltar</a>

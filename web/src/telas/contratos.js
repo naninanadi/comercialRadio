@@ -2,8 +2,9 @@ import { supabase } from '../supabase.js'
 import { mensagemDeErro } from '../dados.js'
 import { hoje, formatar, diasEntre } from '../datas.js'
 import {
-  estaAtivo, corDaJanela, dinheiro, textoFormaPagamento, textoTempoVendido, textoTipoAnuncio,
+  estaAtivo, valorFaturado, corDaJanela, dinheiro, textoFormaPagamento, textoTempoVendido, textoTipoAnuncio,
 } from '../regras.js'
+import { textoHorarios } from '../horarios.js'
 import { icones } from '../icones.js'
 import { esc, avisar, mostrarErro } from '../util.js'
 
@@ -28,6 +29,7 @@ export async function render(el, { params, dados, recarregar }) {
         <div class="coluna">
           ${item('Anunciante:', `<a href="#/anunciantes?id=${c.anunciante_id}">${esc(c.anunciante.nome)}</a>`)}
           ${item('Quantidade de chamadas:', c.quantidade_chamados)}
+          ${c.horarios ? item('Dias e horários:', textoHorarios(c.horarios).join('<br>')) : ''}
           ${item('Tipo de anúncio:', textoTipoAnuncio[c.tipo_anuncio] ?? c.tipo_anuncio)}
           ${item('Forma de pagamento:', textoFormaPagamento[c.forma_pagamento])}
           ${c.forma_pagamento !== 'dinheiro' ? item('Permuta:', esc(c.descricao_permuta)) : ''}
@@ -37,6 +39,7 @@ export async function render(el, { params, dados, recarregar }) {
         <div class="coluna">
           ${c.forma_pagamento !== 'permuta' ? item('Valor:', dinheiro(c.valor)) : ''}
           ${Number(c.valor_adicional) ? item('Valor adicional:', dinheiro(c.valor_adicional)) : ''}
+          ${c.janela.comissionada ? item(`Comissão (${Number(c.percentual_apresentador)}%):`, dinheiro(valorFaturado(c))) : ''}
           ${item('Data de início:', formatar(c.data_inicio))}
           ${item('Data de vencimento:', formatar(c.data_vencimento))}
           ${item('Data de pagamento:', `${c.data_pagamento ? formatar(c.data_pagamento) : 'Ainda não pago'}

@@ -14,7 +14,7 @@ export async function render(el, { dados, recarregar }) {
       dias === 0 ? 'Vence hoje o contrato'
       : dias === 1 ? 'Falta 1 dia para o vencimento do contrato'
       : `Faltam ${dias} dias para o vencimento do contrato`
-    return `${quando} da ${esc(c.janela.nome)}<br>com o anunciante ${esc(c.anunciante.nome)}`
+    return `${quando} ${c.janela.comissionada ? 'comissionado' : `da ${esc(c.janela.nome)}`}<br>com o anunciante ${esc(c.anunciante.nome)}`
   }
 
   const linha = (a) => `
@@ -62,7 +62,7 @@ export async function render(el, { dados, recarregar }) {
     botao.addEventListener('click', () => {
       contrato = lista.find((a) => String(a.contrato.id) === botao.dataset.id).contrato
       marcarAviso('visto', contrato.id)
-      dialogo.querySelector('[data-para]').textContent = `Para ${contrato.anunciante.nome}, sobre a ${contrato.janela.nome}.`
+      dialogo.querySelector('[data-para]').textContent = `Para ${contrato.anunciante.nome}, sobre ${contrato.janela.comissionada ? 'o contrato comissionado' : `a ${contrato.janela.nome}`}.`
       form.elements.mensagem.value = mensagemDeAviso(dados, contrato.anunciante.nome)
       dialogo.showModal()
     }),

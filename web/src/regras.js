@@ -21,12 +21,17 @@ export function estaAtivo(c, dia = hoje()) {
 }
 
 // Um contrato por janela: o mais recente. Um contrato ativo ganha de um cancelado ou vencido.
+// Os comissionados não têm janela fixa: aparecem todos os ativos ou, se não houver, só o último.
 export function maisRecentePorJanela(contratos) {
   const porJanela = new Map()
   const ordenados = [...contratos].sort(
     (a, b) => estaAtivo(b) - estaAtivo(a) || (a.data_inicio < b.data_inicio ? 1 : a.data_inicio > b.data_inicio ? -1 : b.id - a.id),
   )
-  for (const c of ordenados) if (!porJanela.has(c.janela_id)) porJanela.set(c.janela_id, c)
+  for (const c of ordenados) {
+    const chave = c.janela_id ?? (estaAtivo(c) ? `comissionado-${c.id}` : 'comissionado')
+    if (chave === 'comissionado' && [...porJanela.values()].some((x) => x.janela_id == null)) continue
+    if (!porJanela.has(chave)) porJanela.set(chave, c)
+  }
   return [...porJanela.values()]
 }
 
@@ -48,11 +53,23 @@ export function ultimoContratoDaJanela(janelaId, contratos) {
     .sort((a, b) => (fimOcupado(a) < fimOcupado(b) ? 1 : -1))[0] ?? null
 }
 
-// Faturamento: janela não comissionada conta 100%; comissionada conta só o percentual do apresentador.
+// Faturamento: janela não comissionada conta 100%; comissionada conta só a parte do apresentador.
 export function valorFaturado(c) {
   let total = Number(c.valor || 0) + Number(c.valor_adicional || 0)
-  if (c.janela?.comissionada) total = (total * Number(c.janela.percentual_apresentador)) / 100
+  if (c.janela?.comissionada) total = (total * Number(c.percentual_apresentador)) / 100
   return total
+}
+
+// Outros contratos comissionados que vão ao ar no mesmo dia da semana e horário, no mesmo período.
+export function horariosRepetidos(e, contratos) {
+  if (!e.data_inicio || !e.data_vencimento) return []
+  return contratos
+    .filter((c) => c.horarios && fimOcupado(c) && c.data_inicio <= e.data_vencimento && fimOcupado(c) >= e.data_inicio)
+    .flatMap((c) =>
+      Object.entries(e.horarios).flatMap(([d, lista]) =>
+        lista.filter((h) => c.horarios[d]?.includes(h)).map((h) => ({ dia: d, horario: h, contrato: c })),
+      ),
+    )
 }
 
 // O contrato entra inteiro no mês da data de pagamento (cancelar não muda o valor).

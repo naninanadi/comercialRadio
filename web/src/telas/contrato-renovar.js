@@ -2,7 +2,9 @@
 import { supabase } from '../supabase.js'
 import { mensagemDeErro } from '../dados.js'
 import { cabecalhoForm } from '../layout.js'
-import { vencimentoDoMes, contarDiasDePrograma, somarMeses } from '../datas.js'
+import { hoje, vencimentoDoMes, somarDias, somarMeses } from '../datas.js'
+import { contarChamadas } from '../horarios.js'
+import { htmlHorarios, ligarHorarios } from './horarios-campos.js'
 import { liberacaoDaJanela, corDaJanela } from '../regras.js'
 import {
   htmlPeriodo, ligarPeriodo, htmlPagamento, ligarPagamento, validarPeriodo, validarPagamento, montarContrato,
@@ -17,7 +19,12 @@ export async function render(el, { id, dados }) {
   }
 
   // A renovação começa no primeiro dia de programa em que a janela fica livre.
-  const liberacao = liberacaoDaJanela(anterior.janela_id, dados.contratos)
+  // O comissionado não depende de janela: começa no dia seguinte ao vencimento.
+  const comissionado = anterior.janela.comissionada
+  const diaSeguinte = somarDias(anterior.data_vencimento, 1)
+  const liberacao = comissionado
+    ? diaSeguinte > hoje() ? diaSeguinte : hoje()
+    : liberacaoDaJanela(anterior.janela_id, dados.contratos)
   const tempo = anterior.tempo_vendido === 'personalizado' ? 'personalizado' : 'mes'
   let inicio = liberacao
   let vencimento = vencimentoDoMes(inicio)
@@ -30,13 +37,16 @@ export async function render(el, { id, dados }) {
   }
 
   const e = {
+    comissionado,
+    horarios: comissionado ? structuredClone(anterior.horarios) : null,
+    percentual_apresentador: anterior.percentual_apresentador ?? '',
     janela_id: anterior.janela_id,
     minInicio: liberacao,
     anunciante_id: String(anterior.anunciante_id),
     tempo_vendido: tempo,
     data_inicio: inicio,
     data_vencimento: vencimento,
-    quantidade_chamados: contarDiasDePrograma(inicio, vencimento),
+    quantidade_chamados: contarChamadas(inicio, vencimento, anterior.horarios),
     forma_pagamento: anterior.forma_pagamento,
     valor: anterior.valor ?? '',
     valorEditado: true, // mantém o valor combinado no contrato anterior
@@ -54,10 +64,11 @@ export async function render(el, { id, dados }) {
       <section>
         <span class="etiqueta-janela grande cor-${corDaJanela(anterior.janela)}">${esc(anterior.janela.nome)}</span>
         <dl class="anunciante-fixo"><dt>Anunciante:</dt><dd>${esc(anterior.anunciante.nome)}</dd></dl>
-        ${htmlPeriodo()}
+        ${comissionado ? htmlHorarios() : ''}
+        ${htmlPeriodo(e)}
       </section>
       <section>
-        ${htmlPagamento()}
+        ${htmlPagamento(e)}
         <p class="erro" hidden></p>
         <button type="submit" class="botao-confirmar">Confirmar</button>
       </section>
@@ -66,7 +77,8 @@ export async function render(el, { id, dados }) {
   const form = el.querySelector('form')
   const erro = el.querySelector('.erro')
   const pagamento = ligarPagamento(form, e, Number(dados.config?.preco_por_chamado) || 0)
-  ligarPeriodo(form, e, () => pagamento.sugerir(), { travarInicio: true })
+  const periodo = ligarPeriodo(form, e, () => pagamento.sugerir(), { travarInicio: true })
+  if (comissionado) ligarHorarios(form, e, periodo.recalcular)
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault()

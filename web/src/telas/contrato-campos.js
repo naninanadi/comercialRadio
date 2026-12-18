@@ -1,10 +1,11 @@
 // Partes do formulário de contrato usadas no "Criar contrato" e no "Renovar contrato".
 // O "estado" é um objeto com os valores do contrato; os campos leem e escrevem nele.
-import { vencimentoDoMes, contarDiasDePrograma, formatar } from '../datas.js'
+import { vencimentoDoMes, formatar } from '../datas.js'
 import { dinheiro, textoTipoAnuncio } from '../regras.js'
+import { contarChamadas, diasDaSemana } from '../horarios.js'
 import { icones } from '../icones.js'
 
-export function htmlPeriodo() {
+export function htmlPeriodo(estado) {
   return `
     <fieldset class="grupo">
       <legend>Tempo vendido:</legend>
@@ -16,7 +17,7 @@ export function htmlPeriodo() {
     <label class="campo"><span>Data de vencimento</span><input type="date" name="data_vencimento" required></label>
     <label class="campo"><span>Quantidade de chamadas:</span>
       <input type="number" name="quantidade_chamados" min="1" step="1" inputmode="numeric" required></label>
-    <p class="dica">Calculada pelos dias de programa (segunda a sexta). Pode editar.</p>`
+    <p class="dica">Calculada pelos ${estado.comissionado ? 'dias e horários escolhidos' : 'dias de programa (segunda a sexta)'}. Pode editar.</p>`
 }
 
 // travarInicio: na renovação, o "mês inteiro" também trava o início (logo depois do contrato atual).
@@ -34,7 +35,7 @@ export function ligarPeriodo(form, estado, aoMudar, { travarInicio = false } = {
     // Mês inteiro: o vencimento é calculado e não pode ser editado.
     f.data_vencimento.disabled = estado.tempo_vendido === 'mes'
     f.quantidade_chamados.value = estado.quantidade_chamados || ''
-    dicaInicio.textContent = estado.minInicio ? `A janela fica livre a partir de ${formatar(estado.minInicio)}.` : ''
+    dicaInicio.textContent = estado.minInicio && !estado.comissionado ? `A janela fica livre a partir de ${formatar(estado.minInicio)}.` : ''
   }
 
   function recalcular() {
@@ -43,7 +44,7 @@ export function ligarPeriodo(form, estado, aoMudar, { travarInicio = false } = {
       travarInicio && estado.tempo_vendido === 'mes' ? estado.minInicio : f.data_inicio.value
     estado.data_vencimento =
       estado.tempo_vendido === 'mes' && estado.data_inicio ? vencimentoDoMes(estado.data_inicio) : f.data_vencimento.value
-    estado.quantidade_chamados = contarDiasDePrograma(estado.data_inicio, estado.data_vencimento) || ''
+    estado.quantidade_chamados = contarChamadas(estado.data_inicio, estado.data_vencimento, estado.horarios) || ''
     mostrar()
     aoMudar?.()
   }
@@ -56,9 +57,10 @@ export function ligarPeriodo(form, estado, aoMudar, { travarInicio = false } = {
     aoMudar?.()
   })
   mostrar()
+  return { recalcular }
 }
 
-export function htmlPagamento() {
+export function htmlPagamento(estado) {
   return `
     <fieldset class="grupo">
       <legend>Forma de pagamento:</legend>
@@ -69,6 +71,14 @@ export function htmlPagamento() {
     <label class="campo" data-campo-valor><span>Valor:</span>
       <span class="com-icone"><input type="number" name="valor" min="0" step="0.01" inputmode="decimal" placeholder="R$ 0,00">${icones.lapis}</span></label>
     <p class="dica" data-dica-valor></p>
+    ${
+      estado.comissionado
+        ? `<label class="campo curto"><span>Parte do apresentador</span>
+            <span class="com-icone"><input type="number" name="percentual_apresentador" min="0" max="100" step="0.01" inputmode="decimal">
+            <span class="sufixo">%</span></span></label>
+          <p class="dica" data-dica-comissao></p>`
+        : ''
+    }
     <label class="campo" data-campo-permuta><span>Permuta</span>
       <span class="com-icone"><textarea name="descricao_permuta" rows="3" placeholder="Descrição da permuta"></textarea>${icones.lapis}</span></label>
     <label class="campo" data-campo-estimado><span>Valor estimado da permuta <small>(opcional)</small></span>
@@ -103,6 +113,13 @@ export function ligarPagamento(form, estado, preco) {
       estado.valor = (q * preco).toFixed(2)
       f.valor.value = estado.valor
     }
+  }
+
+  function mostrarComissao() {
+    const dica = form.querySelector('[data-dica-comissao]')
+    if (!dica) return
+    const total = Number(estado.forma_pagamento === 'permuta' ? 0 : estado.valor) + Number(temAdicional(estado) ? estado.valor_adicional : 0)
+    dica.textContent = `Comissão: ${dinheiro((total * Number(estado.percentual_apresentador)) / 100)}. Só ela entra no faturamento.`
   }
 
   function aplicarForma() {
@@ -145,16 +162,35 @@ export function ligarPagamento(form, estado, preco) {
     f[nome].addEventListener('input', () => (estado[nome] = f[nome].value))
   }
 
+  if (estado.comissionado) {
+    f.percentual_apresentador.value = estado.percentual_apresentador
+    f.percentual_apresentador.addEventListener('input', () => (estado.percentual_apresentador = f.percentual_apresentador.value))
+    form.addEventListener('input', mostrarComissao)
+    form.addEventListener('change', mostrarComissao)
+  }
+
   aplicarForma()
   aplicarTipo()
   sugerir()
-  return { sugerir }
+  mostrarComissao()
+  return {
+    sugerir() {
+      sugerir()
+      mostrarComissao()
+    },
+  }
 }
 
 export function validarPeriodo(e) {
   if (!e.anunciante_id) return 'Escolha o anunciante.'
+  if (e.comissionado) {
+    const dias = Object.entries(e.horarios)
+    if (!dias.length) return 'Escolha pelo menos um dia da semana.'
+    const semHorario = diasDaSemana.find(([d]) => e.horarios[d] && !e.horarios[d].length)
+    if (semHorario) return `Falta o horário de ${semHorario[1].toLowerCase()}.`
+  }
   if (!e.data_inicio || !e.data_vencimento) return 'Preencha as datas de início e de vencimento.'
-  if (e.minInicio && e.data_inicio < e.minInicio) return `Essa janela só fica livre a partir de ${formatar(e.minInicio)}.`
+  if (e.minInicio && e.data_inicio < e.minInicio) return `O início não pode ser antes de ${formatar(e.minInicio)}.`
   if (e.data_vencimento < e.data_inicio) return 'O vencimento não pode ser antes do início.'
   if (!(Number(e.quantidade_chamados) > 0)) return 'A quantidade de chamadas precisa ser maior que zero.'
   return ''
@@ -163,6 +199,8 @@ export function validarPeriodo(e) {
 export function validarPagamento(e) {
   if (e.forma_pagamento !== 'permuta' && (e.valor === '' || e.valor == null)) return 'Preencha o valor.'
   if ([e.valor, temAdicional(e) ? e.valor_adicional : 0, e.valor_estimado_permuta].some((v) => Number(v) < 0)) return 'Os valores não podem ser negativos.'
+  const p = e.percentual_apresentador
+  if (e.comissionado && (p === '' || !(Number(p) >= 0 && Number(p) <= 100))) return 'A parte do apresentador precisa ficar entre 0 e 100%.'
   if (e.forma_pagamento !== 'dinheiro' && !e.descricao_permuta?.trim()) return 'Descreva a permuta.'
   return ''
 }
@@ -173,7 +211,8 @@ const numeroOuNulo = (v) => (v === '' || v == null ? null : Number(v))
 // Monta a linha que vai para a tabela contratos, limpando o que não combina com a forma de pagamento.
 export function montarContrato(e) {
   return {
-    janela_id: e.janela_id,
+    janela_id: e.comissionado ? null : e.janela_id,
+    ...(e.comissionado && { horarios: e.horarios, percentual_apresentador: Number(e.percentual_apresentador) }),
     anunciante_id: Number(e.anunciante_id),
     tempo_vendido: e.tempo_vendido,
     data_inicio: e.data_inicio,

@@ -1,9 +1,10 @@
 import { hoje, montar, diasNoMes, diaDaSemana, somarDias, diaDePrograma, nomesDosMeses, formatar } from '../datas.js'
 import { ocupaDia, corDaJanela } from '../regras.js'
+import { horariosDoDia } from '../horarios.js'
 import { esc } from '../util.js'
 
 // Tela inicial: o mês em calendário. Cada dia de programa mostra as 5 janelas
-// (cheia = vendida, tracejada = livre) e quadradinhos verdes para as comissionadas.
+// (cheia = vendida, tracejada = livre) e um quadradinho verde por chamada comissionada.
 export async function render(el, { params, dados }) {
   const mes = /^\d{4}-\d{2}$/.test(params.mes ?? '') ? params.mes : hoje().slice(0, 7)
   const [a, m] = mes.split('-').map(Number)
@@ -14,7 +15,6 @@ export async function render(el, { params, dados }) {
   const anterior = m === 1 ? montar(a - 1, 12, 1) : montar(a, m - 1, 1)
   const seguinte = m === 12 ? montar(a + 1, 1, 1) : montar(a, m + 1, 1)
 
-  const naoComissionadas = dados.janelas.filter((j) => !j.comissionada)
   const comissionados = dados.contratos.filter((c) => c.janela?.comissionada)
   const dia = hoje()
 
@@ -26,7 +26,7 @@ export async function render(el, { params, dados }) {
     }
     let barras = ''
     if (diaDePrograma(x)) {
-      barras = naoComissionadas
+      barras = dados.janelas
         .map((j) => {
           const c = dados.contratos.find((c) => c.janela_id === j.id && ocupaDia(c, x))
           return c
@@ -37,7 +37,9 @@ export async function render(el, { params, dados }) {
     }
     const quadradinhos = comissionados
       .filter((c) => ocupaDia(c, x))
-      .map((c) => `<a class="quadradinho" href="#/contratos?id=${c.id}" title="${esc(c.janela.nome)}: ${esc(c.anunciante.nome)}"></a>`)
+      .flatMap((c) => horariosDoDia(c.horarios, x).map((h) => ({ c, h })))
+      .sort((p, q) => (p.h < q.h ? -1 : 1))
+      .map(({ c, h }) => `<a class="quadradinho" href="#/contratos?id=${c.id}" title="${h}: ${esc(c.anunciante.nome)}"></a>`)
       .join('')
     celulas.push(`
       <div class="dia ${x === dia ? 'hoje' : ''}" aria-label="${formatar(x)}">
