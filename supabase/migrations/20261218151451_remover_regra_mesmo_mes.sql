@@ -1,0 +1,1 @@
+alter table contratos drop constraint mesmo_mes;
